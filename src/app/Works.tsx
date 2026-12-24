@@ -6,9 +6,11 @@ import { track } from "./scroll";
 import { Arrow, Viewer } from "./Viewer";
 
 const LAST = works.length - 1;
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Điện thoại, máy tính bảng: trang cuộn dọc bình thường, chuyển công trình bằng nút hoặc vuốt ngang.
+// Máy tính: ghim màn hình, cuộn dọc để lướt ngang. Điều kiện này phải khớp @media cùng nội dung trong globals.css.
+const FLAT = "(max-width: 1099px), (pointer: coarse), (prefers-reduced-motion: reduce)";
+const flat = () => matchMedia(FLAT).matches;
 
-/** Màn hình được ghim lại: cuộn dọc sẽ lướt ngang qua từng công trình, hết công trình cuối mới xuống phần sau. */
 export function Works() {
   const root = useRef<HTMLElement>(null);
   const flow = useRef<HTMLDivElement>(null);
@@ -22,14 +24,24 @@ export function Works() {
     const el = root.current!;
     const cards = [...flow.current!.children] as HTMLElement[];
     const doors = cards.map((c) => c.firstElementChild as HTMLElement);
+    const pics = cards.map((c) => c.querySelector("img")!);
     const bars = [...el.querySelectorAll<HTMLElement>(".build-bars i")];
+
+    // Giải mã ảnh trước khi khách tới nơi để không khựng lúc lướt
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      pics.forEach((p) => { p.loading = "eager"; p.decode().catch(() => {}); });
+    }, { rootMargin: "200% 0px" });
+    io.observe(el);
+
     const paint = (f: number) => {
       cards.forEach((c, n) => {
         const d = Math.max(-2, Math.min(2, n - f)), a = Math.min(1, Math.abs(d)), s = Math.sign(d);
         c.style.zIndex = String(10 - Math.round(Math.abs(d) * 4));
         doors[n].style.transform = `perspective(1400px) translate3d(${d * 86}%,0,0) rotateY(${-s * a * 42}deg) scale(${1 - a * 0.1})`;
-        c.style.setProperty("--dim", String(a * 0.6));
-        c.style.setProperty("--shift", `${-d * 7}%`);
+        doors[n].style.opacity = String(1 - a * 0.6);
+        pics[n].style.transform = `translateX(${-d * 7}%)`;
       });
       bars.forEach((b, n) => { b.style.transform = `scaleX(${Math.max(0, Math.min(1, f - n + 1))})`; });
     };
@@ -60,18 +72,26 @@ export function Works() {
     const clear = () => {
       cancelAnimationFrame(raf); raf = 0; off = 0;
       [...cards, ...doors, ...bars].forEach((n) => n.removeAttribute("style"));
+      pics.forEach((n) => { n.style.transform = ""; });
     };
-    const stop = track(el, draw, clear, 120);
-    return () => { stop(); cancelAnimationFrame(raf); };
+    const mq = matchMedia(FLAT);
+    let stop: (() => void) | undefined;
+    const setup = () => {
+      stop?.(); stop = undefined; clear();
+      flow.current!.scrollLeft = 0; want.current = 0; setI(0);
+      if (!mq.matches) stop = track(el, draw, clear, 120);
+    };
+    setup();
+    mq.addEventListener("change", setup);
+    return () => { io.disconnect(); mq.removeEventListener("change", setup); stop?.(); cancelAnimationFrame(raf); };
   }, []);
 
   const go = (n: number) => {
     const to = Math.max(0, Math.min(LAST, n)), el = root.current!;
     want.current = to;
-    if (calm()) {
+    if (flat()) {
       const c = flow.current!.children[to] as HTMLElement;
-      flow.current!.scrollTo({ left: c.offsetLeft - (flow.current!.clientWidth - c.offsetWidth) / 2 });
-      setI(to);
+      flow.current!.scrollTo({ left: c.offsetLeft - (flow.current!.clientWidth - c.offsetWidth) / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
       return;
     }
     flying.current = true;
@@ -80,13 +100,24 @@ export function Works() {
     scrollTo({ top: top + (to / LAST) * run, behavior: "smooth" });
   };
 
+  // Danh sách vuốt ngang: ảnh nào gần giữa nhất thì hiện chữ của ảnh đó
+  const rest = useRef(0);
+  const onFlow = () => {
+    const el = flow.current!;
+    if (!flat()) return;
+    const n = Math.max(0, Math.min(LAST, Math.round(el.scrollLeft / ((el.scrollWidth - el.clientWidth) / LAST))));
+    setI(n);
+    clearTimeout(rest.current);
+    rest.current = window.setTimeout(() => { want.current = n; }, 140);
+  };
+
   // Vuốt hoặc kéo ngang cũng chuyển công trình
   const up = (e: React.PointerEvent) => {
     const d = drag.current, dx = e.clientX - d.x;
     if (!d.on) return;
     d.on = false;
     d.moved = Math.abs(dx) > 40;
-    if (d.moved && !calm()) go(want.current - Math.sign(dx));
+    if (d.moved && !flat()) go(want.current - Math.sign(dx));
   };
   const click = (n: number) => {
     if (drag.current.moved) { drag.current.moved = false; return; }
@@ -100,9 +131,9 @@ export function Works() {
           {works.map((x, n) => <img key={x.name} src={`${base}/img/${x.shots[0].id}-glow.webp`} alt="" data-on={n === i} />)}
         </div>
         <h2>Từ Cà Mau đến Đà Lạt</h2>
-        <div className="flow" ref={flow} onPointerDown={(e) => { drag.current = { x: e.clientX, on: true, moved: false }; }} onPointerUp={up} onPointerCancel={() => { drag.current.on = false; }}>
+        <div className="flow" ref={flow} onScroll={onFlow} onPointerDown={(e) => { drag.current = { x: e.clientX, on: true, moved: false }; }} onPointerUp={up} onPointerCancel={() => { drag.current.on = false; }}>
           {works.map((x, n) => (
-            <button key={x.name} type="button" className="work" onClick={() => click(n)} aria-label={n === i ? `Xem ảnh ${x.name}` : `Chuyển đến ${x.name}`}>
+            <button key={x.name} type="button" className="work" data-on={n === i} onClick={() => click(n)} aria-label={n === i ? `Xem ảnh ${x.name}` : `Chuyển đến ${x.name}`}>
               <span className="work-door"><Pic id={x.shots[0].id} alt="" sizes="(max-width: 700px) 90vw, 860px" focus={x.focus} /></span>
             </button>
           ))}
@@ -117,7 +148,7 @@ export function Works() {
           </div>
           <button type="button" className="round" onClick={() => go(want.current + 1)} disabled={i === LAST} aria-label="Công trình kế tiếp"><Arrow /></button>
         </div>
-        <div className="build-bars" aria-hidden="true">{works.map((x) => <b key={x.name}><i /></b>)}</div>
+        <div className="build-bars" aria-hidden="true">{works.map((x, n) => <b key={x.name} data-on={n <= i}><i /></b>)}</div>
       </div>
       {open !== null && <Viewer item={works[open]} onClose={() => setOpen(null)} />}
     </section>

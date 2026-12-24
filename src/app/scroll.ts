@@ -4,6 +4,8 @@ export const ease = (t: number) => t * t * (3 - 2 * t);
 /** Theo dõi tiến độ cuộn qua một khối dài, làm mượt rồi gọi draw(0..1). Trả về hàm dọn dẹp. */
 export function track(el: HTMLElement, draw: (p: number, rect: DOMRect) => void, onReset?: () => void, soft = 85) {
   const still = matchMedia("(prefers-reduced-motion: reduce)");
+  // Ngón tay vuốt đã có quán tính sẵn, làm mượt nhiều nữa sẽ thấy trễ
+  if (matchMedia("(pointer: coarse)").matches) soft = Math.min(soft, 40);
   let cur = -1, raf = 0, last = 0;
   const frame = (now: number) => {
     const r = el.getBoundingClientRect();

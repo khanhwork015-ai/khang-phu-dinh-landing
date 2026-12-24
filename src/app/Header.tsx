@@ -7,13 +7,17 @@ export function Header() {
   useEffect(() => {
     const h = document.documentElement;
     const calm = matchMedia("(prefers-reduced-motion: reduce)");
-    let prev = scrollY;
+    let prev = scrollY, turn = scrollY;
     const on = () => {
       const y = scrollY, stage = document.getElementById("dau-trang")!;
       const past = calm.matches ? y > innerHeight * 0.6 : stage.getBoundingClientRect().bottom < innerHeight * 0.55;
       h.dataset.past = String(past);
-      // Viên gọi nhanh: hiện khi đã cuộn qua màn đầu, nhường chỗ khi tới phần liên hệ và chân trang
-      h.dataset.call = String(y > innerHeight * 0.5 && document.getElementById("tu-van")!.getBoundingClientRect().top > innerHeight * 0.6);
+      // Viên gọi nhanh: ẩn khi cuộn xuống để xem cảnh trọn vẹn, chỉ hiện khi cuộn ngược lên.
+      // Không hiện trong phần mở đầu và khi đã tới phần liên hệ.
+      if (y > prev) turn = y; else if (y < prev) turn = Math.max(turn, prev);
+      const room = past && document.getElementById("tu-van")!.getBoundingClientRect().top > innerHeight * 0.6;
+      if (!room || y > prev + 2) h.dataset.call = "false";
+      else if (turn - y > 36) h.dataset.call = "true";
       if (Math.abs(y - prev) > 6) { h.dataset.hide = String(past && y > prev); prev = y; }
     };
     on();
